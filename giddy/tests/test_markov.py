@@ -377,7 +377,9 @@ class TestKullback:
             160.96060031170782, res["Conditional homogeneity"]
         )
         dof = res["Conditional homogeneity dof"]
-        np.testing.assert_array_almost_equal(30, dof)
+        # Nothing moves from state 3 to state 0 in either stratum, so that
+        # initial state contributes (2-1)(5-1) instead of (2-1)(6-1).
+        np.testing.assert_array_almost_equal(29, dof)
         p_value = res["Conditional homogeneity pvalue"]
         np.testing.assert_array_almost_equal(0.0, p_value)
 
@@ -413,6 +415,38 @@ class TestKullback:
             )[0]
         res = kullback(F)
         np.testing.assert_allclose(expected, res["Conditional homogeneity"])
+
+    def test_dof_with_empty_margins(self):
+        # dof is the sum of the dof of the strata x terminal-state G-tests,
+        # each counting only non-empty rows and columns (gh-265).
+        from scipy.stats import chi2_contingency
+
+        F = np.array(
+            [
+                [[10, 3, 0], [0, 0, 0], [0, 5, 9]],
+                [[7, 6, 0], [2, 8, 3], [1, 2, 11]],
+            ]
+        )
+        expected_stat = 0.0
+        expected_dof = 0
+        for i in range(F.shape[1]):
+            table = F[:, i, :]
+            table = table[table.sum(axis=1) > 0][:, table.sum(axis=0) > 0]
+            if table.shape[0] < 2 or table.shape[1] < 2:
+                continue
+            stat, _, dof, _ = chi2_contingency(
+                table, correction=False, lambda_="log-likelihood"
+            )
+            expected_stat += stat
+            expected_dof += dof
+        res = kullback(F)
+        assert res["Conditional homogeneity dof"] == expected_dof == 3
+        np.testing.assert_allclose(expected_stat, res["Conditional homogeneity"])
+
+    def test_list_input(self):
+        res = kullback([[[1, 2], [3, 4]], [[2, 1], [4, 3]]])
+        expected = kullback(np.array([[[1, 2], [3, 4]], [[2, 1], [4, 3]]]))
+        assert res == expected
 
 
 class TestPrais:

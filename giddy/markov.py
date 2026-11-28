@@ -1574,8 +1574,11 @@ def kullback(F):
               Conditional homogeneity pvalue - (float) p-value for test
               statistic.
 
-              Conditional homogeneity dof - (int) degrees of freedom =
-              r(s-1)(r-1).
+              Conditional homogeneity dof - (int) degrees of freedom. For
+              each initial state, (s_i-1)(c_i-1), where s_i is the number
+              of strata with transitions from that state and c_i the number
+              of terminal states reached from it; summed over the initial
+              states. Without empty margins this is r(s-1)(r-1).
 
     Notes
     -----
@@ -1608,12 +1611,13 @@ def kullback(F):
     >>> "%8.3f"%res['Conditional homogeneity']
     ' 160.961'
     >>> "%d"%res['Conditional homogeneity dof']
-    '30'
+    '29'
     >>> "%3.1f"%res['Conditional homogeneity pvalue']
     '0.0'
 
     """
 
+    F = np.asarray(F)
     F1 = F == 0
     F1 = F + F1
     FLF = F * np.log(F1)
@@ -1636,12 +1640,12 @@ def kullback(F):
     FIJd1 = FIJd + (FIJd == 0)
     T4 = 2 * (FIJd * np.log(FIJd1)).sum()
 
-    T6 = F.sum()
-    T6 = 2 * T6 * np.log(T6)
-
-    s, r, r1 = F.shape
     chom = T1 - T4 - T2 + T3
-    cdof = r * (s - 1) * (r - 1)
+    # The test for each initial state only has as many degrees of freedom as
+    # its strata x terminal-state table has non-empty rows and columns.
+    s_i = (FIJd > 0).sum(axis=0)
+    c_i = (FdJK > 0).sum(axis=1)
+    cdof = int((np.maximum(s_i - 1, 0) * np.maximum(c_i - 1, 0)).sum())
     results = {}
     results["Conditional homogeneity"] = chom
     results["Conditional homogeneity dof"] = cdof
