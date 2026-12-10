@@ -16,6 +16,7 @@ __all__ = [
     "GeoRank_Markov",
 ]
 
+import inspect
 import itertools
 from operator import gt
 
@@ -1176,6 +1177,10 @@ class LISA_Markov(Markov):
                          If True use GeoDa scheme: HH=1, LL=2, LH=3, HL=4.
                          If False use PySAL Scheme: HH=1, LH=2, LL=3, HL=4.
                          (the default is False).
+    alternative        : str, optional
+                         Alternative hypothesis for conditional randomization
+                         in ``esda.Moran_Local`` (``"two-sided"`` or
+                         ``"directed"``; the default is ``"two-sided"``).
 
     Attributes
     ----------
@@ -1373,12 +1378,21 @@ class LISA_Markov(Markov):
     """
 
     def __init__(
-        self, y, w, permutations=0, significance_level=0.05, geoda_quads=False
+        self,
+        y,
+        w,
+        permutations=0,
+        significance_level=0.05,
+        geoda_quads=False,
+        alternative="two-sided",
     ):
         y = y.transpose()
         pml = Moran_Local
         gq = geoda_quads
-        ml = [pml(yi, w, permutations=permutations, geoda_quads=gq) for yi in y]
+        moran_kwargs = {"permutations": permutations, "geoda_quads": gq}
+        if "alternative" in inspect.signature(pml).parameters:
+            moran_kwargs["alternative"] = alternative
+        ml = [pml(yi, w, **moran_kwargs) for yi in y]
         q = np.array([mli.q for mli in ml]).transpose()
         classes = np.arange(1, 5)  # no guarantee all 4 quadrants are visited
         Markov.__init__(self, q, classes, summary=False)

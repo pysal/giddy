@@ -347,6 +347,20 @@ class TestLISAMarkov:
         c = np.array([1058.207904, 0.0, 9.0])
         np.testing.assert_allclose(lm_random.chi_2, c, RTOL)
 
+    def test_lisa_markov_no_esda_deprecation_warning(self):
+        import warnings
+
+        f = ps.io.open(ps.examples.get_path("usjoin.csv"))
+        pci = np.array([f.by_col[str(y)] for y in range(1929, 1933)]).transpose()
+        w = ps.io.open(ps.examples.get_path("states48.gal")).read()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DeprecationWarning)
+            LISA_Markov(pci, w, permutations=19)
+        esda_deprecations = [
+            w for w in caught if issubclass(w.category, DeprecationWarning)
+        ]
+        assert not esda_deprecations
+
 
 class TestKullback:
     def test___init__(self):
