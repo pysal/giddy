@@ -443,6 +443,21 @@ class TestKullback:
         assert res["Conditional homogeneity dof"] == expected_dof == 3
         np.testing.assert_allclose(expected_stat, res["Conditional homogeneity"])
 
+    def test_dof_zero_gives_nan_pvalue(self):
+        # Each initial state is observed in only one stratum.
+        F = np.array([[[3, 1], [0, 0]], [[0, 0], [2, 5]]])
+        res = kullback(F)
+        assert res["Conditional homogeneity dof"] == 0
+        assert np.isnan(res["Conditional homogeneity pvalue"])
+
+    def test_tiny_pvalue_is_not_rounded_to_zero(self):
+        # The two strata move in opposite directions, so the statistic is
+        # large and 1 - cdf would round the p-value to 0.
+        F = np.array([[[100, 0], [0, 100]], [[0, 100], [100, 0]]])
+        res = kullback(F)
+        assert res["Conditional homogeneity dof"] == 2
+        assert 0 < res["Conditional homogeneity pvalue"] < 1e-15
+
     def test_list_input(self):
         res = kullback([[[1, 2], [3, 4]], [[2, 1], [4, 3]]])
         expected = kullback(np.array([[[1, 2], [3, 4]], [[2, 1], [4, 3]]]))

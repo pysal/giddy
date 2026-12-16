@@ -1572,7 +1572,8 @@ def kullback(F):
               of transition probabilities across strata.
 
               Conditional homogeneity pvalue - (float) p-value for test
-              statistic.
+              statistic. ``nan`` when the dof is 0, for example when each
+              initial state is observed in only one stratum.
 
               Conditional homogeneity dof - (int) degrees of freedom. For
               each initial state, (s_i-1)(c_i-1), where s_i is the number
@@ -1584,6 +1585,15 @@ def kullback(F):
     -----
     Based on :cite:`Kullback1962`.
     Example below is taken from Table 9.2 .
+
+    Degrees of freedom follow :cite:`Bickenbach2003` (eq. 6): for each
+    initial state, (s_i-1)(c_i-1), counting only the strata and
+    terminal states with transitions from it. Kullback et al. (1962,
+    Table 9.5) use the nominal r(s-1)(r-1), giving 30 for the example
+    below; dropping the empty terminal margin (no 3 -> 0 transitions
+    in either stratum) gives 29. The statistic (160.961) differs from
+    the published 160.964 only through rounding in the paper's
+    intermediate sums.
 
     Examples
     --------
@@ -1649,7 +1659,7 @@ def kullback(F):
     results = {}
     results["Conditional homogeneity"] = chom
     results["Conditional homogeneity dof"] = cdof
-    results["Conditional homogeneity pvalue"] = 1 - stats.chi2.cdf(chom, cdof)
+    results["Conditional homogeneity pvalue"] = stats.chi2.sf(chom, cdof)
     return results
 
 
