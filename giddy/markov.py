@@ -29,7 +29,7 @@ from scipy.stats import rankdata
 
 from .components import Graph
 from .ergodic import mfpt, steady_state
-from .util import fill_empty_diagonals
+from .util import _resolve_array, fill_empty_diagonals
 
 # TT predefine LISA transitions
 # TT[i,j] is the transition type from i to j
@@ -70,10 +70,12 @@ class Markov:
 
     Parameters
     ----------
-    class_ids    : array
+    class_ids    : array or pandas.DataFrame
                    (n, t), one row per observation, one column recording the
                    state of each observation, with as many columns as time
-                   periods.
+                   periods. A pandas.DataFrame is read with each column as one
+                   time period, in order, so select the period columns first,
+                   e.g. ``df[years]``.
     classes      : array
                    (k, 1), all different classes (bins) of the matrix.
     fill_empty_classes: bool
@@ -151,12 +153,18 @@ class Markov:
 
     >>> import libpysal
     >>> import mapclassify as mc
-    >>> f = libpysal.io.open(libpysal.examples.get_path("usjoin.csv"))
-    >>> pci = np.array([f.by_col[str(y)] for y in range(1929,2010)])
+    >>> import pandas as pd
+    >>> df = pd.read_csv(libpysal.examples.get_path("usjoin.csv"))
+    >>> years = [str(y) for y in range(1929, 2010)]
+    >>> pci = df[years]
+    >>> pci.shape
+    (48, 81)
 
-    set classes to quintiles for each year
+    set classes to quintiles for each year (column). The result is a
+    DataFrame with one row per state and one column per year, which can be
+    passed to Markov directly
 
-    >>> q5 = np.array([mc.Quantiles(y).yb for y in pci]).transpose()
+    >>> q5 = pci.apply(lambda col: mc.Quantiles(col).yb)
     >>> m = Markov(q5)
     The Markov Chain is irreducible and is composed by:
     1 Recurrent class (indices):
@@ -180,9 +188,8 @@ class Markov:
 
     Relative incomes
 
-    >>> pci = pci.transpose()
-    >>> rpci = pci/(pci.mean(axis=0))
-    >>> rq = mc.Quantiles(rpci.flatten()).yb.reshape(pci.shape)
+    >>> rpci = pci / pci.mean(axis=0)
+    >>> rq = mc.Quantiles(rpci.to_numpy().flatten()).yb.reshape(rpci.shape)
     >>> mq = Markov(rq)
     The Markov Chain is irreducible and is composed by:
     1 Recurrent class (indices):
@@ -198,15 +205,26 @@ class Markov:
     >>> mq.steady_state
     array([0.17957376, 0.21631443, 0.21499942, 0.21134662, 0.17776576])
 
+    pandas input: ``class_ids`` can be a pandas.DataFrame with one row per unit
+    and one column per period, like ``q5`` above. From a wider table, select
+    the period columns first, in temporal order. The result is the same as for
+    the equivalent numpy array.
+
+    >>> table = df[["Name"]].join(q5)
+    >>> m_df = Markov(table[years], summary=False)
+    >>> m_np = Markov(q5.to_numpy(), summary=False)
+    >>> np.array_equal(m_df.transitions, m_np.transitions)
+    True
+
     """
 
     def __init__(self, class_ids, classes=None, fill_empty_classes=False, summary=True):
+        class_ids = _resolve_array(class_ids, allow_frame=True)
         if classes is not None:
             self.classes = classes
         else:
             self.classes = np.unique(class_ids)
 
-        class_ids = np.array(class_ids)
         n, t = class_ids.shape
         k = len(self.classes)
         self.k = k
@@ -308,9 +326,12 @@ class Spatial_Markov:
 
     Parameters
     ----------
-    y               : array
+    y               : array or pandas.DataFrame
                       (n, t), one row per observation, one column per state of
-                      each observation, with as many columns as time periods.
+                      each observation, with as many columns as time periods. A
+                      pandas.DataFrame is read with each column as one time
+                      period, in order, so select the period columns first,
+                      e.g. ``df[years]``.
     w               : W
                       spatial weights object.
     k               : integer, optional
@@ -451,12 +472,12 @@ class Spatial_Markov:
     Examples
     --------
     >>> import libpysal
+    >>> import pandas as pd
     >>> from giddy.markov import Spatial_Markov
     >>> import numpy as np
-    >>> f = libpysal.io.open(libpysal.examples.get_path("usjoin.csv"))
-    >>> pci = np.array([f.by_col[str(y)] for y in range(1929,2010)])
-    >>> pci = pci.transpose()
-    >>> rpci = pci/(pci.mean(axis=0))
+    >>> df = pd.read_csv(libpysal.examples.get_path("usjoin.csv"))
+    >>> pci = df[[str(y) for y in range(1929, 2010)]]
+    >>> rpci = pci / pci.mean(axis=0)
     >>> w = libpysal.io.open(libpysal.examples.get_path("states48.gal")).read()
     >>> w.transform = 'r'
 
@@ -752,7 +773,7 @@ class Spatial_Markov:
     discretize them into categories and then pass them to `Spatial_Markov`.
 
     >>> import mapclassify as mc
-    >>> y = mc.Quantiles(rpci.flatten(), k=5).yb.reshape(rpci.shape)
+    >>> y = mc.Quantiles(rpci.to_numpy().flatten(), k=5).yb.reshape(rpci.shape)
     >>> np.random.seed(5)
     >>> sm = Spatial_Markov(y, w, discrete=True, variable_name='discretized rpci')
     >>> sm.k
@@ -787,6 +808,18 @@ class Spatial_Markov:
      [0.         0.0042735  0.06837607 0.89316239 0.03418803]
      [0.         0.         0.         0.03891051 0.96108949]]
 
+    pandas input: ``y`` can be a pandas.DataFrame with one row per unit and one
+    column per period, like ``rpci`` above. From a wider table, select the
+    period columns first, in temporal order. The result is the same as for the
+    equivalent numpy array.
+
+    >>> years = [str(y) for y in range(1929, 2010)]
+    >>> table = df[["Name"]].join(rpci)
+    >>> sm_df = Spatial_Markov(table[years], w, fixed=True, k=5, m=5)
+    >>> sm_np = Spatial_Markov(rpci.to_numpy(), w, fixed=True, k=5, m=5)
+    >>> np.allclose(sm_df.P, sm_np.P)
+    True
+
     """
 
     def __init__(
@@ -803,7 +836,7 @@ class Spatial_Markov:
         variable_name=None,
         fill_empty_classes=False,
     ):
-        y = np.asarray(y)
+        y = _resolve_array(y, allow_frame=True)
         self.fixed = fixed
         self.discrete = discrete
         self.cutoffs = cutoffs
@@ -1098,11 +1131,11 @@ def chi2(T1, T2):
     Examples
     --------
     >>> import libpysal
+    >>> import pandas as pd
     >>> from giddy.markov import Spatial_Markov, chi2
-    >>> f = libpysal.io.open(libpysal.examples.get_path("usjoin.csv"))
-    >>> years = list(range(1929, 2010))
-    >>> pci = np.array([f.by_col[str(y)] for y in years]).transpose()
-    >>> rpci = pci/(pci.mean(axis=0))
+    >>> df = pd.read_csv(libpysal.examples.get_path("usjoin.csv"))
+    >>> pci = df[[str(y) for y in range(1929, 2010)]]
+    >>> rpci = pci / pci.mean(axis=0)
     >>> w = libpysal.io.open(libpysal.examples.get_path("states48.gal")).read()
     >>> w.transform='r'
     >>> sm = Spatial_Markov(rpci, w, fixed=True)
@@ -1160,9 +1193,11 @@ class LISA_Markov(Markov):
 
     Parameters
     ----------
-    y                  : array
+    y                  : array or pandas.DataFrame
                          (n, t), n cross-sectional units observed over t time
-                         periods.
+                         periods. A pandas.DataFrame is read with each column
+                         as one time period, in order, so select the period
+                         columns first, e.g. ``df[years]``.
     w                  : W
                          spatial weights object.
     permutations       : int, optional
@@ -1296,10 +1331,10 @@ class LISA_Markov(Markov):
     >>> import libpysal
     >>> import numpy as np
     >>> from giddy.markov import LISA_Markov
+    >>> import pandas as pd
     >>> np.set_printoptions(suppress=True) #prevent scientific format
-    >>> f = libpysal.io.open(libpysal.examples.get_path("usjoin.csv"))
-    >>> years = list(range(1929, 2010))
-    >>> pci = np.array([f.by_col[str(y)] for y in years]).transpose()
+    >>> df = pd.read_csv(libpysal.examples.get_path("usjoin.csv"))
+    >>> pci = df[[str(y) for y in range(1929, 2010)]]
     >>> w = libpysal.io.open(libpysal.examples.get_path("states48.gal")).read()
     >>> lm = LISA_Markov(pci,w)
     >>> lm.classes
@@ -1370,12 +1405,23 @@ class LISA_Markov(Markov):
     >>> lm.q[0:5,0]
     array([2, 3, 2, 1, 4])
 
+    pandas input: ``y`` can be a pandas.DataFrame with one row per unit and one
+    column per period, like ``pci`` above. From a wider table, such as the full
+    ``usjoin.csv`` table, select the period columns first, in temporal order.
+    The result is the same as for the equivalent numpy array.
+
+    >>> years = [str(y) for y in range(1929, 2010)]
+    >>> lm_df = LISA_Markov(df[years], w)
+    >>> lm_np = LISA_Markov(pci.to_numpy(), w)
+    >>> np.array_equal(lm_df.transitions, lm_np.transitions)
+    True
+
     """
 
     def __init__(
         self, y, w, permutations=0, significance_level=0.05, geoda_quads=False
     ):
-        y = y.transpose()
+        y = _resolve_array(y, allow_frame=True).transpose()
         pml = Moran_Local
         gq = geoda_quads
         ml = [pml(yi, w, permutations=permutations, geoda_quads=gq) for yi in y]
@@ -1459,10 +1505,10 @@ class LISA_Markov(Markov):
         Examples
         --------
         >>> import libpysal
+        >>> import pandas as pd
         >>> from giddy.markov import LISA_Markov
-        >>> f = libpysal.io.open(libpysal.examples.get_path("usjoin.csv"))
-        >>> years = list(range(1929, 2010))
-        >>> pci = np.array([f.by_col[str(y)] for y in years]).transpose()
+        >>> df = pd.read_csv(libpysal.examples.get_path("usjoin.csv"))
+        >>> pci = df[[str(y) for y in range(1929, 2010)]]
         >>> w = libpysal.io.open(libpysal.examples.get_path("states48.gal")).read()
         >>> np.random.seed(10)
         >>> lm_random = LISA_Markov(pci, w, permutations=99)
@@ -1675,10 +1721,11 @@ def prais(pmat):
     --------
     >>> import numpy as np
     >>> import libpysal
+    >>> import pandas as pd
     >>> from giddy.markov import Markov,prais
-    >>> f = libpysal.io.open(libpysal.examples.get_path("usjoin.csv"))
-    >>> pci = np.array([f.by_col[str(y)] for y in range(1929,2010)])
-    >>> q5 = np.array([mc.Quantiles(y).yb for y in pci]).transpose()
+    >>> df = pd.read_csv(libpysal.examples.get_path("usjoin.csv"))
+    >>> pci = df[[str(y) for y in range(1929, 2010)]]
+    >>> q5 = pci.apply(lambda col: mc.Quantiles(col).yb)
     >>> m = Markov(q5, summary=False)
     >>> m.transitions
     array([[729.,  71.,   1.,   0.,   0.],
@@ -1970,10 +2017,12 @@ class FullRank_Markov(Markov):
 
     Parameters
     ----------
-    y            : array
-                   (n, t) with t>>n, one row per observation (n total),
-                   one column recording the value of each observation,
-                   with as many columns as time periods.
+    y            : array or pandas.DataFrame
+                   (n, t) with t>>n, one row per observation (n total), one
+                   column recording the value of each observation, with as many
+                   columns as time periods. A pandas.DataFrame is read with
+                   each column as one time period, in order, so select the
+                   period columns first, e.g. ``df[years]``.
     fill_empty_classes: bool
                         If True, assign 1 to diagonal elements which fall in rows
                         full of 0s to ensure p is a stochastic transition
@@ -2011,9 +2060,9 @@ class FullRank_Markov(Markov):
 
     >>> from giddy.markov import FullRank_Markov
     >>> import libpysal as ps
-    >>> import numpy as np
-    >>> f = ps.io.open(ps.examples.get_path("usjoin.csv"))
-    >>> pci = np.array([f.by_col[str(y)] for y in range(1929,2010)]).transpose()
+    >>> import pandas as pd
+    >>> df = pd.read_csv(ps.examples.get_path("usjoin.csv"))
+    >>> pci = df[[str(y) for y in range(1929, 2010)]]
     >>> m = FullRank_Markov(pci)
     The Markov Chain is irreducible and is composed by:
     1 Recurrent class (indices):
@@ -2036,10 +2085,21 @@ class FullRank_Markov(Markov):
     >>> m.sojourn_time[:5]
     array([5.71428571, 2.75862069, 2.22222222, 1.77777778, 1.66666667])
 
+    pandas input: ``y`` can be a pandas.DataFrame with one row per unit and one
+    column per period, like ``pci`` above. From a wider table, such as the full
+    ``usjoin.csv`` table, select the period columns first, in temporal order.
+    The result is the same as for the equivalent numpy array.
+
+    >>> years = [str(y) for y in range(1929, 2010)]
+    >>> m_df = FullRank_Markov(df[years], summary=False)
+    >>> m_np = FullRank_Markov(pci.to_numpy(), summary=False)
+    >>> np.allclose(m_df.p, m_np.p)
+    True
+
     """
 
     def __init__(self, y, fill_empty_classes=False, summary=True):
-        y = np.asarray(y)
+        y = _resolve_array(y, allow_frame=True)
         # resolve ties: All values are given a distinct rank, corresponding
         # to the order that the values occur in each cross section.
         r_asc = np.array([rankdata(col, method="ordinal") for col in y.T]).T
@@ -2118,10 +2178,12 @@ class GeoRank_Markov(Markov):
 
     Parameters
     ----------
-    y            : array
-                   (n, t) with t>>n, one row per observation (n total),
-                   one column recording the value of each observation,
-                   with as many columns as time periods.
+    y            : array or pandas.DataFrame
+                   (n, t) with t>>n, one row per observation (n total), one
+                   column recording the value of each observation, with as many
+                   columns as time periods. A pandas.DataFrame is read with
+                   each column as one time period, in order, so select the
+                   period columns first, e.g. ``df[years]``.
     fill_empty_classes: bool
                         If True, assign 1 to diagonal elements which fall in rows
                         full of 0s to ensure p is a stochastic transition
@@ -2157,9 +2219,9 @@ class GeoRank_Markov(Markov):
 
     >>> from giddy.markov import GeoRank_Markov
     >>> import libpysal as ps
-    >>> import numpy as np
-    >>> f = ps.io.open(ps.examples.get_path("usjoin.csv"))
-    >>> pci = np.array([f.by_col[str(y)] for y in range(1929,2010)]).transpose()
+    >>> import pandas as pd
+    >>> df = pd.read_csv(ps.examples.get_path("usjoin.csv"))
+    >>> pci = df[[str(y) for y in range(1929, 2010)]]
     >>> m = GeoRank_Markov(pci)
     The Markov Chain is irreducible and is composed by:
     1 Recurrent class (indices):
@@ -2210,10 +2272,21 @@ class GeoRank_Markov(Markov):
             1.25      ,  1.37931034,  1.45454545,  1.42857143,  1.29032258,
             1.73913043,  1.29032258,  1.21212121])
 
+    pandas input: ``y`` can be a pandas.DataFrame with one row per unit and one
+    column per period, like ``pci`` above. From a wider table, such as the full
+    ``usjoin.csv`` table, select the period columns first, in temporal order.
+    The result is the same as for the equivalent numpy array.
+
+    >>> years = [str(y) for y in range(1929, 2010)]
+    >>> m_df = GeoRank_Markov(df[years], summary=False)
+    >>> m_np = GeoRank_Markov(pci.to_numpy(), summary=False)
+    >>> np.allclose(m_df.p, m_np.p)
+    True
+
     """
 
     def __init__(self, y, fill_empty_classes=False, summary=True):
-        y = np.asarray(y)
+        y = _resolve_array(y, allow_frame=True)
         # n = y.shape[0]
 
         # resolve ties: All values are given a distinct rank, corresponding

@@ -11,6 +11,8 @@ __all__ = ["Rose"]
 import numpy as np
 from libpysal import weights
 
+from .util import _resolve_array
+
 _POS8 = np.array([1, 1, 0, 0, 1, 1, 0, 0])
 _POS4 = np.array([1, 0, 1, 0])
 _NEG8 = 1 - _POS8
@@ -26,9 +28,10 @@ class Rose:
 
     Parameters
     ----------
-    Y : array (n,2)
-        Columns correspond to end-point time periods to
-        calculate LISA vectors for n object.
+    Y : array (n,2) or pandas.DataFrame
+        Columns correspond to end-point time periods to calculate LISA vectors
+        for n object. A pandas.DataFrame must hold exactly these two columns,
+        e.g. ``df[['1969', '2008']]``.
     w : PySAL W
         Spatial weights object.
     k : int
@@ -70,8 +73,10 @@ class Rose:
 
         Parameters
         ----------
-        Y :  (n, 2) ndarray
-            Variable observed on n spatial units over 2 time periods
+        Y :  (n, 2) ndarray or pandas.DataFrame
+            Variable observed on n spatial units over 2 time periods. A
+            pandas.DataFrame must hold exactly these two columns, e.g.
+            ``df[['1969', '2008']]``.
         w : W
             Spatial weights object.
         k : int
@@ -88,46 +93,44 @@ class Rose:
         Data is for the 48 lower US states over the period 1969-2009 and
         includes per capita income normalized to the national average.
 
-        Load comma delimited data file in and convert to a numpy array
+        Load the comma delimited data file into a DataFrame, one row per
+        area and one column per year. The file ends with 5 lines of notes, so
+        only the 60 data rows are read.
 
         >>> import libpysal
+        >>> import pandas as pd
         >>> from giddy.directional import Rose
         >>> import numpy as np
         >>> import matplotlib.pyplot as plt
         >>> file_path = libpysal.examples.get_path("spi_download.csv")
-        >>> f=open(file_path,'r')
-        >>> lines=f.readlines()
-        >>> f.close()
-        >>> lines=[line.strip().split(",") for line in lines]
-        >>> names=[line[2] for line in lines[1:-5]]
-        >>> data=np.array([list(map(int,line[3:])) for line in lines[1:-5]])
+        >>> spi = pd.read_csv(file_path, nrows=60)
+        >>> spi.columns = spi.columns.str.strip()
+        >>> years = [str(y) for y in range(1969, 2009)]
+        >>> spi = spi.set_index("AreaName")[years]
 
-        Bottom of the file has regional data which we don't need for this
-        example so we will subset only those records that match a state name
+        The file also holds the national total, states outside the lower 48
+        and BEA regions, which we don't need for this example, so we keep only
+        the 48 lower states
 
-        >>> sids=list(range(60))
-        >>> out=['"United States 3/"',
-        ...      '"Alaska 3/"',
-        ...      '"District of Columbia"',
-        ...      '"Hawaii 3/"',
-        ...      '"New England"',
-        ...      '"Mideast"',
-        ...      '"Great Lakes"',
-        ...      '"Plains"',
-        ...      '"Southeast"',
-        ...      '"Southwest"',
-        ...      '"Rocky Mountain"',
-        ...      '"Far West 3/"']
-        >>> snames=[name for name in names if name not in out]
-        >>> sids=[names.index(name) for name in snames]
-        >>> states=data[sids,:]
-        >>> us=data[0]
-        >>> years=np.arange(1969,2009)
+        >>> out = ["United States 3/",
+        ...        "Alaska 3/",
+        ...        "District of Columbia",
+        ...        "Hawaii 3/",
+        ...        "New England",
+        ...        "Mideast",
+        ...        "Great Lakes",
+        ...        "Plains",
+        ...        "Southeast",
+        ...        "Southwest",
+        ...        "Rocky Mountain",
+        ...        "Far West 3/"]
+        >>> states = spi.drop(out)
+        >>> us = spi.loc["United States 3/"]
 
         Now we convert state incomes to express them relative to the national
         average
 
-        >>> rel=states/(us*1.)
+        >>> rel = states / us
 
         Create our contiguity matrix from an external GAL file and row
         standardize the resulting weights
@@ -139,7 +142,7 @@ class Rose:
         Take the first and last year of our income data as the interval to do
         the directional directional analysis
 
-        >>> Y=rel[:,[0,-1]]
+        >>> Y = rel[["1969", "2008"]]
 
         Set the random seed generator which is used in the permutation based
         inference for the rose diagram so that we can replicate our example
@@ -199,15 +202,25 @@ class Rose:
         We can call the plot method to visualize directional LISAs as a
         rose diagram conditional on the starting relative income:
 
-        >>> fig1, _ = r8.plot(attribute=Y[:,0])
+        >>> fig1, _ = r8.plot(attribute=Y["1969"])
         >>> plt.show(block=False)
 
         Close plot when finished viewing.
 
         >>> plt.close("all")
 
+        pandas input: ``Y`` can be a pandas.DataFrame with one row per unit, like
+        ``Y`` above. From a wider table, select the start and end periods first.
+        The result is the same as for the equivalent numpy array.
+
+        >>> r4_df = Rose(rel[["1969", "2008"]], w, k=4)
+        >>> r4_np = Rose(Y.to_numpy(), w, k=4)
+        >>> np.array_equal(r4_df.counts, r4_np.counts)
+        True
+
         """
 
+        Y = _resolve_array(Y, allow_frame=True)
         self.Y = Y
         self.w = w
         self.k = k
@@ -326,7 +339,7 @@ class Rose:
 
         Parameters
         ----------
-        attribute : (n,) ndarray, optional
+        attribute : (n,) array-like, such as a numpy array or pandas.Series, optional
             Variable to specify colors of the colorbars.
         ax : Matplotlib Axes instance, optional
             If given, the figure will be created inside this axis.

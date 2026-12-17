@@ -57,9 +57,10 @@ def markov_mobility(p, measure="P", ini=None):
     >>> import mapclassify as mc
     >>> from giddy.markov import Markov
     >>> from giddy.mobility import markov_mobility
-    >>> f = libpysal.io.open(libpysal.examples.get_path("usjoin.csv"))
-    >>> pci = np.array([f.by_col[str(y)] for y in range(1929,2010)])
-    >>> q5 = np.array([mc.Quantiles(y).yb for y in pci]).transpose()
+    >>> import pandas as pd
+    >>> df = pd.read_csv(libpysal.examples.get_path("usjoin.csv"))
+    >>> pci = df[[str(y) for y in range(1929, 2010)]]
+    >>> q5 = pci.apply(lambda col: mc.Quantiles(col).yb)
     >>> m = Markov(q5)
     The Markov Chain is irreducible and is composed by:
     1 Recurrent class (indices):
