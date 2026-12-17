@@ -7,12 +7,14 @@ dependencies:
   - esda<3
   - libpysal
   - mapclassify
+  - pandas
   - quantecon
   - scipy
   # testing
   - codecov
   - ipywidgets
   - matplotlib
+  - pyarrow
   - seaborn
   - pytest
   - pytest-cov
