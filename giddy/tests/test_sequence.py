@@ -1,6 +1,7 @@
 import libpysal
 import mapclassify as mc
 import numpy as np
+import pandas as pd
 import pytest
 
 from ..sequence import Sequence
@@ -92,10 +93,10 @@ def test_sequence_equal():
     seq_dis_mat = np.array([[0.0, 5.0, 5.0], [5.0, 0.0, 1.0], [5.0, 1.0, 0.0]])
     np.testing.assert_allclose(seq_ana.seq_dis_mat, seq_dis_mat)
 
-    f = libpysal.io.open(libpysal.examples.get_path("usjoin.csv"))
-    pci = np.array([f.by_col[str(y)] for y in range(1929, 2010)])
-    q5 = np.array([mc.Quantiles(y, k=5).yb for y in pci]).transpose()
-    seqs = q5[:5, :]  # only look at the first 5 sequences
+    df = pd.read_csv(libpysal.examples.get_path("usjoin.csv"))
+    pci = df[[str(y) for y in range(1929, 2010)]]
+    q5 = pci.apply(lambda col: mc.Quantiles(col, k=5).yb)
+    seqs = q5.to_numpy()[:5, :]  # only look at the first 5 sequences
 
     # "hamming"
     seq_hamming = Sequence(seqs, dist_type="hamming")
@@ -161,3 +162,19 @@ def test_sequence_equal():
         ]
     )
     np.testing.assert_allclose(seq_tran.seq_dis_mat, seq_dis_mat)
+
+
+def test_sequence_pandas_input():
+    """
+    3. A DataFrame (one row per unit, one column per period) gives the same
+    result as the equivalent array.
+    """
+    df = pd.read_csv(libpysal.examples.get_path("usjoin.csv")).set_index("Name")
+    years = [str(y) for y in range(1929, 2010)]
+    q5 = df[years].apply(lambda col: mc.Quantiles(col, k=5).yb).iloc[:5]
+    expected = Sequence(q5.to_numpy(), dist_type="hamming")
+    seq = Sequence(q5, dist_type="hamming")
+    np.testing.assert_array_equal(seq.seq_dis_mat, expected.seq_dis_mat)
+    wide = q5.join(df["STATE_FIPS"])
+    seq = Sequence(wide[years], dist_type="hamming")
+    np.testing.assert_array_equal(seq.seq_dis_mat, expected.seq_dis_mat)

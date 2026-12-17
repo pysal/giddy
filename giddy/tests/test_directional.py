@@ -1,5 +1,6 @@
 import libpysal as ps
 import numpy as np
+import pandas as pd
 import pytest
 
 from .. import directional
@@ -7,34 +8,31 @@ from .. import directional
 
 class TestRose:
     def setup_method(self):
-        with open(ps.examples.get_path("spi_download.csv")) as f:
-            lines = f.readlines()
-        lines = [line.strip().split(",") for line in lines]
-        names = [line[2] for line in lines[1:-5]]
-        data = np.array([list(map(int, line[3:])) for line in lines[1:-5]])
+        # the file ends with 5 lines of notes, so read only the 60 data rows
+        spi = pd.read_csv(ps.examples.get_path("spi_download.csv"), nrows=60)
+        spi.columns = spi.columns.str.strip()
+        years = [str(y) for y in range(1969, 2009)]
+        spi = spi.set_index("AreaName")[years]
+        # keep the contiguous 48 states
         out = [
-            '"United States 3/"',
-            '"Alaska 3/"',
-            '"District of Columbia"',
-            '"Hawaii 3/"',
-            '"New England"',
-            '"Mideast"',
-            '"Great Lakes"',
-            '"Plains"',
-            '"Southeast"',
-            '"Southwest"',
-            '"Rocky Mountain"',
-            '"Far West 3/"',
+            "United States 3/",
+            "Alaska 3/",
+            "District of Columbia",
+            "Hawaii 3/",
+            "New England",
+            "Mideast",
+            "Great Lakes",
+            "Plains",
+            "Southeast",
+            "Southwest",
+            "Rocky Mountain",
+            "Far West 3/",
         ]
-        snames = [name for name in names if name not in out]
-        sids = [names.index(name) for name in snames]
-        states = data[sids, :]
-        us = data[0]
-        rel = states / (us * 1.0)
+        self.rel = spi.drop(out) / spi.loc["United States 3/"]
         gal = ps.io.open(ps.examples.get_path("states48.gal"))
         self.w = gal.read()
         self.w.transform = "r"
-        self.Y = rel[:, [0, -1]]
+        self.Y = self.rel[["1969", "2008"]].to_numpy()
 
     def test_rose(self):
         k = 4
@@ -61,3 +59,9 @@ class TestRose:
         # customize plot
         fig, _ = r4.plot_vectors(arrows=False)
         plt.close(fig)
+
+    def test_pandas_input(self):
+        np.random.seed(100)
+        r4 = directional.Rose(self.rel[["1969", "2008"]], self.w, k=4)
+        np.testing.assert_array_equal(r4.Y, self.Y)
+        assert list(r4.counts) == [32, 5, 9, 2]
