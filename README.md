@@ -80,6 +80,10 @@ pip install git+https://github.com/pysal/giddy
 - mapclassify
 - esda
 - quantecon
+- numpy
+- pandas
+- seaborn
+- matplotlib
 
 Contribute
 --------------

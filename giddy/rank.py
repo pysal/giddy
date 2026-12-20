@@ -19,6 +19,8 @@ from libpysal import weights
 from scipy.special import erfc
 from scipy.stats.mstats import rankdata
 
+from .util import _check_index_aligned, _neighbor_positions, _resolve_array
+
 
 class Theta:
     """
@@ -33,10 +35,12 @@ class Theta:
 
     Parameters
     ----------
-    y            : array
+    y            : array or pandas.DataFrame
                    (n, k) with k>=2, successive columns of y are later moments
-                   in time (years, months, etc).
-    regime       : array
+                   in time (years, months, etc). A pandas.DataFrame is read
+                   with each column as one time period, in order, so select the
+                   period columns first, e.g. ``df[years]``.
+    regime       : array or pandas.Series
                    (n, ), values corresponding to which regime each observation
                    belongs to.
     permutations : int
@@ -69,14 +73,13 @@ class Theta:
     Examples
     --------
     >>> import libpysal as ps
+    >>> import pandas as pd
     >>> from giddy.rank import Theta
     >>> import numpy as np
-    >>> f=ps.io.open(ps.examples.get_path("mexico.csv"))
-    >>> vnames=["pcgdp%d"%dec for dec in range(1940,2010,10)]
-    >>> y=np.transpose(np.array([f.by_col[v] for v in vnames]))
-    >>> regime=np.array(f.by_col['esquivel99'])
+    >>> df = pd.read_csv(ps.examples.get_path("mexico.csv"))
+    >>> vnames = ["pcgdp%d"%dec for dec in range(1940,2010,10)]
     >>> np.random.seed(10)
-    >>> t=Theta(y,regime,999)
+    >>> t = Theta(df[vnames], df["esquivel99"], 999)
     >>> t.theta
     array([[0.41538462, 0.28070175, 0.61363636, 0.62222222, 0.33333333,
             0.47222222]])
@@ -87,9 +90,21 @@ class Theta:
     >>> t.max_total
     512
 
+    pandas input: above, ``y`` is a pandas.DataFrame holding the period columns,
+    in temporal order, and ``regime`` is a pandas.Series. The result is the
+    same as for the equivalent numpy arrays.
+
+    >>> np.random.seed(10)
+    >>> t_np = Theta(df[vnames].to_numpy(), df["esquivel99"].to_numpy(), 999)
+    >>> np.allclose(t.theta, t_np.theta)
+    True
+
     """
 
     def __init__(self, y, regime, permutations=999):
+        _check_index_aligned(y=y, regime=regime)
+        y = _resolve_array(y, allow_frame=True)
+        regime = _resolve_array(regime)
         ranks = rankdata(y, axis=0)
         self.ranks = ranks
         n, k = y.shape
@@ -125,9 +140,9 @@ class Tau:
 
     Parameters
     ----------
-    x            : array
+    x            : array or pandas.Series
                    (n, ), first variable.
-    y            : array
+    y            : array or pandas.Series
                    (n, ), second variable.
 
     Attributes
@@ -162,9 +177,21 @@ class Tau:
     >>> print("%.5f" % p)
     0.28275
 
+    pandas input: ``x`` and ``y`` can be pandas.Series. Values are matched by
+    position, so Series passed together must share the same index.
+
+    >>> import pandas as pd
+    >>> s1 = pd.Series(x1, index=list("abcde"))
+    >>> s2 = pd.Series(x2, index=list("abcde"))
+    >>> print("%.5f" % Tau(s1, s2).tau)
+    -0.47140
+
     """
 
     def __init__(self, x, y):
+        _check_index_aligned(x=x, y=y)
+        x = _resolve_array(x)
+        y = _resolve_array(y)
         res = self._calc(x, y)
         self.tau = res[0]
         self.tau_p = res[1]
@@ -277,9 +304,9 @@ class SpatialTau:
 
     Parameters
     ----------
-    x             : array
+    x             : array or pandas.Series
                     (n, ), first variable.
-    y             : array
+    y             : array or pandas.Series
                     (n, ), second variable.
     w             : W
                     spatial weights object.
@@ -331,13 +358,12 @@ class SpatialTau:
     >>> import libpysal as ps
     >>> import numpy as np
     >>> from giddy.rank import SpatialTau
-    >>> f=ps.io.open(ps.examples.get_path("mexico.csv"))
-    >>> vnames=["pcgdp%d"%dec for dec in range(1940,2010,10)]
-    >>> y=np.transpose(np.array([f.by_col[v] for v in vnames]))
-    >>> regime=np.array(f.by_col['esquivel99'])
-    >>> w=ps.weights.block_weights(regime)
+    >>> import pandas as pd
+    >>> df = pd.read_csv(ps.examples.get_path("mexico.csv"))
+    >>> vnames = ["pcgdp%d"%dec for dec in range(1940,2010,10)]
+    >>> w = ps.weights.block_weights(df["esquivel99"])
     >>> np.random.seed(12345)
-    >>> res=[SpatialTau(y[:,i],y[:,i+1],w,99) for i in range(6)]
+    >>> res = [SpatialTau(df[a], df[b], w, 99) for a, b in zip(vnames[:-1], vnames[1:])]
     >>> for r in res:
     ...     ev = r.taus.mean()
     ...     "%8.3f %8.3f %8.3f"%(r.tau_spatial, ev, r.tau_spatial_psim)
@@ -348,9 +374,21 @@ class SpatialTau:
     '   0.714    0.752    0.210'
     '   0.683    0.705    0.270'
     '   0.810    0.819    0.280'
+
+    pandas input: ``x`` and ``y`` above are pandas.Series (columns of the
+    table). Values are matched by position, so Series passed together must share
+    the same index. The result is the same as for the equivalent numpy arrays.
+
+    >>> x = df["pcgdp1940"].to_numpy()
+    >>> y = df["pcgdp1950"].to_numpy()
+    >>> np.allclose(SpatialTau(x, y, w).tau_spatial, res[0].tau_spatial)
+    True
     """
 
     def __init__(self, x, y, w, permutations=0):
+        _check_index_aligned(x=x, y=y)
+        x = _resolve_array(x)
+        y = _resolve_array(y)
         w.transform = "b"
         self.n = len(x)
         res = Tau(x, y)
@@ -360,7 +398,8 @@ class SpatialTau:
         self.discordant = res.discordant
         self.extraX = res.extraX
         self.extraY = res.extraY
-        res = self._calc(x, y, w)
+        nbrs = _neighbor_positions(w, self.n)
+        res = self._calc(x, y, nbrs)
         self.tau_spatial = res[0]
         self.pairs_spatial = int(w.s0 / 2.0)
         self.concordant_spatial = res[1]
@@ -371,19 +410,17 @@ class SpatialTau:
             ids = np.arange(self.n)
             for r in range(permutations):
                 rids = np.random.permutation(ids)
-                taus[r] = self._calc(x[rids], y[rids], w)[0]
+                taus[r] = self._calc(x[rids], y[rids], nbrs)[0]
             self.taus = taus
             self.tau_spatial_psim = pseudop(taus, self.tau_spatial, permutations)
 
-    def _calc(self, x, y, w):
+    def _calc(self, x, y, nbrs):
         n1 = n2 = iS = gc = 0
-        ijs = {}
-        for i in w.id_order:
+        for i, nbrs_i in enumerate(nbrs):
             xi = x[i]
             yi = y[i]
-            for j in w.neighbors[i]:
+            for j in nbrs_i:
                 if i < j:
-                    ijs[(i, j)] = (i, j)
                     xj = x[j]
                     yj = y[j]
                     dx = xi - xj
@@ -424,9 +461,9 @@ class Tau_Local:
 
     Parameters
     ----------
-    x             : array
+    x             : array or pandas.Series
                     (n, ), first variable.
-    y             : array
+    y             : array or pandas.Series
                     (n, ), second variable.
 
     Attributes
@@ -455,11 +492,11 @@ class Tau_Local:
     >>> import numpy as np
     >>> from giddy.rank import Tau_Local,Tau
     >>> np.random.seed(10)
-    >>> f = ps.io.open(ps.examples.get_path("mexico.csv"))
+    >>> import pandas as pd
+    >>> df = pd.read_csv(ps.examples.get_path("mexico.csv"))
     >>> vnames = ["pcgdp%d"%dec for dec in range(1940, 2010, 10)]
-    >>> y = np.transpose(np.array([f.by_col[v] for v in vnames]))
-    >>> r = y / y.mean(axis=0)
-    >>> tau_local = Tau_Local(r[:,0],r[:,1])
+    >>> r = df[vnames] / df[vnames].mean(axis=0)
+    >>> tau_local = Tau_Local(r["pcgdp1940"], r["pcgdp1950"])
     >>> tau_local.tau_local
     array([-0.03225806,  0.93548387,  0.80645161,  0.74193548,  0.93548387,
             0.74193548,  0.67741935,  0.41935484,  1.        ,  0.5483871 ,
@@ -470,16 +507,26 @@ class Tau_Local:
             0.61290323,  0.61290323])
     >>> tau_local.tau
     np.float64(0.6612903225806451)
-    >>> tau_classic = Tau(r[:,0],r[:,1])
+    >>> tau_classic = Tau(r["pcgdp1940"], r["pcgdp1950"])
     >>> tau_classic.tau
     np.float64(0.6612903225806451)
+
+    pandas input: ``x`` and ``y`` above are pandas.Series (columns of the
+    table). Values are matched by position, so Series passed together must share
+    the same index. The result is the same as for the equivalent numpy arrays.
+
+    >>> x = r["pcgdp1940"].to_numpy()
+    >>> y = r["pcgdp1950"].to_numpy()
+    >>> np.allclose(Tau_Local(x, y).tau_local, tau_local.tau_local)
+    True
 
     """
 
     def __init__(self, x, y):
+        _check_index_aligned(x=x, y=y)
+        x = _resolve_array(x)
+        y = _resolve_array(y)
         self.n = len(x)
-        x = np.asarray(x)
-        y = np.asarray(y)
         xx = x.reshape(self.n, 1)
         yy = y.reshape(self.n, 1)
 
@@ -502,9 +549,9 @@ class Tau_Local_Neighbor:
 
     Parameters
     ----------
-    x              : array
+    x              : array or pandas.Series
                      (n, ), first variable.
-    y              : array
+    y              : array or pandas.Series
                      (n, ), second variable.
     w              : W
                      spatial weights object.
@@ -554,13 +601,13 @@ class Tau_Local_Neighbor:
     >>> import numpy as np
     >>> from giddy.rank import Tau_Local_Neighbor, SpatialTau
     >>> np.random.seed(10)
-    >>> f = ps.io.open(ps.examples.get_path("mexico.csv"))
+    >>> import pandas as pd
+    >>> df = pd.read_csv(ps.examples.get_path("mexico.csv"))
     >>> vnames = ["pcgdp%d"%dec for dec in range(1940, 2010, 10)]
-    >>> y = np.transpose(np.array([f.by_col[v] for v in vnames]))
-    >>> r = y / y.mean(axis=0)
-    >>> regime = np.array(f.by_col['esquivel99'])
+    >>> r = df[vnames] / df[vnames].mean(axis=0)
+    >>> regime = df["esquivel99"]
     >>> w = ps.weights.block_weights(regime)
-    >>> res = Tau_Local_Neighbor(r[:,0], r[:,1], w, permutations=999)
+    >>> res = Tau_Local_Neighbor(r["pcgdp1940"], r["pcgdp1950"], w, permutations=999)
     >>> res.tau_ln
     array([-0.2       ,  1.        ,  1.        ,  1.        ,  0.33333333,
             0.6       ,  0.6       , -0.5       ,  1.        ,  1.        ,
@@ -587,19 +634,30 @@ class Tau_Local_Neighbor:
             1,  1, -1, -1, -1,  1,  1,  1,  1,  1,  1,  1,  1,  1, -1])
     >>> (res.tau_ln * res.tau_ln_weights).sum() #global spatial tau
     np.float64(0.39682539682539675)
-    >>> res1 = SpatialTau(r[:,0],r[:,1],w,permutations=999)
+    >>> res1 = SpatialTau(r["pcgdp1940"], r["pcgdp1950"], w, permutations=999)
     >>> res1.tau_spatial
     np.float64(0.3968253968253968)
+
+    pandas input: ``x`` and ``y`` above are pandas.Series (columns of the
+    table). Values are matched by position, so Series passed together must share
+    the same index. The result is the same as for the equivalent numpy arrays.
+
+    >>> x = r["pcgdp1940"].to_numpy()
+    >>> y = r["pcgdp1950"].to_numpy()
+    >>> np.allclose(Tau_Local_Neighbor(x, y, w).tau_ln, res.tau_ln)
+    True
 
     """
 
     def __init__(self, x, y, w, permutations=0):
-        x = np.asarray(x)
-        y = np.asarray(y)
+        _check_index_aligned(x=x, y=y)
+        x = _resolve_array(x)
+        y = _resolve_array(y)
         self.n = len(x)
 
         w.transform = "b"
-        self.tau_ln, self.tau_ln_weights = self._calc(x, y, w)
+        nbrs = _neighbor_positions(w, self.n)
+        self.tau_ln, self.tau_ln_weights = self._calc(x, y, w, nbrs)
 
         concor_sign = np.ones(self.n)
         concor_sign[self.tau_ln < 0] = -1
@@ -620,7 +678,7 @@ class Tau_Local_Neighbor:
                     xr[rids] = x[pids]
                     yr[i] = y[i]
                     yr[rids] = y[pids]
-                    tau_ln_sim[i, j] = self._calc(xr, yr, w, i)
+                    tau_ln_sim[i, j] = self._calc(xr, yr, w, nbrs, i)
                 larger = (tau_ln_sim[i] >= obs_i).sum()
                 smaller = (tau_ln_sim[i] <= obs_i).sum()
                 tau_ln_pvalues[i] = (np.min([larger, smaller]) + 1.0) / (
@@ -641,22 +699,22 @@ class Tau_Local_Neighbor:
         else:
             return 0
 
-    def _calc(self, x, y, w, i=None):
+    def _calc(self, x, y, w, nbrs, i=None):
         if i is not None:
             iS_local = 0
-            for j in w.neighbors[i]:
+            for j in nbrs[i]:
                 iS_local += self._calc_r(x[i], y[i], x[j], y[j], w)
-            tau_ln = iS_local * 1.0 / w.cardinalities[i]
+            tau_ln = iS_local * 1.0 / len(nbrs[i])
             return tau_ln
         else:
             tau_ln = np.zeros(self.n)
             tau_ln_weights = np.zeros(self.n)
-            for i in w.id_order:
+            for i, nbrs_i in enumerate(nbrs):
                 iS_local = 0
-                for j in w.neighbors[i]:
+                for j in nbrs_i:
                     iS_local += self._calc_r(x[i], y[i], x[j], y[j], w)
-                tau_ln[i] = iS_local * 1.0 / w.cardinalities[i]
-                tau_ln_weights[i] = w.cardinalities[i] * 1.0 / w.s0
+                tau_ln[i] = iS_local * 1.0 / len(nbrs_i)
+                tau_ln_weights[i] = len(nbrs_i) * 1.0 / w.s0
             return tau_ln, tau_ln_weights
 
 
@@ -670,9 +728,9 @@ class Tau_Local_Neighborhood:
 
     Parameters
     ----------
-    x                  : array
+    x                  : array or pandas.Series
                          (n, ), first variable.
-    y                  : array
+    y                  : array or pandas.Series
                          (n, ), second variable.
     w                  : W
                          spatial weights object.
@@ -721,13 +779,15 @@ class Tau_Local_Neighborhood:
     >>> from giddy.rank import Tau_Local_Neighborhood
     >>> import numpy as np
     >>> np.random.seed(10)
-    >>> f = ps.io.open(ps.examples.get_path("mexico.csv"))
+    >>> import pandas as pd
+    >>> df = pd.read_csv(ps.examples.get_path("mexico.csv"))
     >>> vnames = ["pcgdp%d"%dec for dec in range(1940, 2010, 10)]
-    >>> y = np.transpose(np.array([f.by_col[v] for v in vnames]))
-    >>> r = y / y.mean(axis=0)
-    >>> regime = np.array(f.by_col['esquivel99'])
+    >>> r = df[vnames] / df[vnames].mean(axis=0)
+    >>> regime = df["esquivel99"]
     >>> w = ps.weights.block_weights(regime)
-    >>> res = Tau_Local_Neighborhood(r[:,0],r[:,1],w,permutations=999)
+    >>> res = Tau_Local_Neighborhood(
+    ...     r["pcgdp1940"], r["pcgdp1950"], w, permutations=999
+    ... )
     >>> res.tau_lnhood
     array([0.06666667, 0.6       , 0.2       , 0.8       , 0.33333333,
            0.6       , 0.6       , 0.2       , 1.        , 0.06666667,
@@ -745,21 +805,32 @@ class Tau_Local_Neighborhood:
     array([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
            1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
 
+    pandas input: ``x`` and ``y`` above are pandas.Series (columns of the
+    table). Values are matched by position, so Series passed together must share
+    the same index. The result is the same as for the equivalent numpy arrays.
+
+    >>> x = r["pcgdp1940"].to_numpy()
+    >>> y = r["pcgdp1950"].to_numpy()
+    >>> np.allclose(Tau_Local_Neighborhood(x, y, w).tau_lnhood, res.tau_lnhood)
+    True
+
     """
 
     def __init__(self, x, y, w, permutations=0):
-        x = np.asarray(x)
-        y = np.asarray(y)
+        _check_index_aligned(x=x, y=y)
+        x = _resolve_array(x)
+        y = _resolve_array(y)
         res = Tau_Local(x, y)
         self.n = res.n
         self.S = res.S
         self.tau_local = res.tau_local
 
         w.transform = "b"
+        nbrs = _neighbor_positions(w, self.n)
         tau_lnhood = np.zeros(self.n)
         for i in range(self.n):
             neighbors_i = [i]
-            neighbors_i.extend(w.neighbors[i])
+            neighbors_i.extend(nbrs[i])
             n_i = len(neighbors_i)
             sh_i = self.S[neighbors_i, :][:, neighbors_i]
             # Neighborhood set LIMA
@@ -781,7 +852,7 @@ class Tau_Local_Neighborhood:
                 for j in range(permutations):
                     np.random.shuffle(rids)
                     neighbors_i = [i]
-                    neighbors_i.extend(rids[: len(w.neighbors[i])])
+                    neighbors_i.extend(rids[: len(nbrs[i])])
                     n_i = len(neighbors_i)
                     neighbors_i_second = neighbors_i
                     sh_i = self.S[neighbors_i, :][:, neighbors_i_second]
@@ -803,11 +874,11 @@ class Tau_Regional:
 
     Parameters
     ----------
-    x               : array
+    x               : array or pandas.Series
                       (n, ), first variable.
-    y               : array
+    y               : array or pandas.Series
                       (n, ), second variable.
-    regimes         : array
+    regime          : array or pandas.Series
                       (n, ), ids of which regime an observation belongs to.
     permutations    : int
                       number of random spatial permutations for
@@ -848,12 +919,12 @@ class Tau_Regional:
     >>> import numpy as np
     >>> from giddy.rank import Tau_Regional
     >>> np.random.seed(10)
-    >>> f = ps.io.open(ps.examples.get_path("mexico.csv"))
+    >>> import pandas as pd
+    >>> df = pd.read_csv(ps.examples.get_path("mexico.csv"))
     >>> vnames = ["pcgdp%d"%dec for dec in range(1940, 2010, 10)]
-    >>> y = np.transpose(np.array([f.by_col[v] for v in vnames]))
-    >>> r = y / y.mean(axis=0)
-    >>> regime = np.array(f.by_col['esquivel99'])
-    >>> res = Tau_Regional(y[:,0],y[:,-1],regime,permutations=999)
+    >>> r = df[vnames] / df[vnames].mean(axis=0)
+    >>> regime = df["esquivel99"]
+    >>> res = Tau_Regional(df["pcgdp1940"], df["pcgdp2000"], regime, permutations=999)
     >>> res.tau_reg
     array([[1.        , 0.25      , 0.5       , 0.6       , 0.83333333,
             0.6       , 1.        ],
@@ -878,16 +949,28 @@ class Tau_Regional:
            [0.627, 0.252, 0.423, 0.089, 0.25 , 0.38 , 0.227],
            [0.201, 0.327, 0.124, 0.217, 0.005, 0.227, 0.322]])
 
+    pandas input: ``x``, ``y`` and ``regime`` above are pandas.Series (columns
+    of the table). Values are matched by position, so Series passed together
+    must share the same index. The result is the same as for the equivalent
+    numpy arrays.
+
+    >>> x = df["pcgdp1940"].to_numpy()
+    >>> y = df["pcgdp2000"].to_numpy()
+    >>> res_np = Tau_Regional(x, y, regime.to_numpy())
+    >>> np.allclose(res_np.tau_reg, res.tau_reg)
+    True
+
     """
 
     def __init__(self, x, y, regime, permutations=0):
-        x = np.asarray(x)
-        y = np.asarray(y)
+        _check_index_aligned(x=x, y=y, regime=regime)
+        x = _resolve_array(x)
+        y = _resolve_array(y)
         res = Tau_Local(x, y)
         self.n = res.n
         self.S = res.S
 
-        reg = np.array(regime).flatten()
+        reg = _resolve_array(regime).flatten()
         ur = np.unique(reg).tolist()
         k = len(ur)
         P = np.zeros((k, self.n))

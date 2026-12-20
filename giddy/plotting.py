@@ -85,8 +85,8 @@ def dynamic_lisa_heatmap(rose, p=0.05, ax=None, **kwargs):
         Keywords used for creating and designing the heatmap.
         These are passed on to `seaborn.heatmap()`.
         See `seaborn` documentation for valid keywords.
-        Note: "Start time" refers to `y1` in `Y = np.array([y1, y2]).T`
-        with `giddy.Rose(Y, w, k=5)`, "End time" referst to `y2`.
+        Note: "Start time" refers to the first column of `Y` in
+        `giddy.Rose(Y, w, k=5)`, "End time" to the second column.
 
     Returns
     -------
@@ -101,7 +101,6 @@ def dynamic_lisa_heatmap(rose, p=0.05, ax=None, **kwargs):
     >>> import pandas as pd
     >>> from libpysal.weights.contiguity import Queen
     >>> from libpysal import examples
-    >>> import numpy as np
     >>> import matplotlib.pyplot as plt
     >>> from giddy.directional import Rose
     >>> from giddy.plotting import dynamic_lisa_heatmap
@@ -122,17 +121,14 @@ def dynamic_lisa_heatmap(rose, p=0.05, ax=None, **kwargs):
 
     >>> gdf = df.merge(income_table,left_on='STATE_NAME',right_on='Name')
 
-    retrieve spatial weights and data for two points in time
+    retrieve spatial weights
 
     >>> w = Queen.from_dataframe(gdf, use_index=False)
     >>> w.transform = 'r'
-    >>> y1 = gdf['1969_rel'].values
-    >>> y2 = gdf['2000_rel'].values
 
     calculate rose Object
 
-    >>> Y = np.array([y1, y2]).T
-    >>> rose = Rose(Y, w, k=5)
+    >>> rose = Rose(gdf[['1969_rel', '2000_rel']], w, k=5)
 
     plot
 
@@ -194,7 +190,7 @@ def dynamic_lisa_rose(rose, attribute=None, ax=None, **kwargs):
         A ``Rose`` object, which contains (among other attributes) LISA
         values at two points in time, and a method
         to perform inference on those.
-    attribute : (n,) ndarray, optional
+    attribute : (n,) array-like, such as a numpy array or pandas.Series, optional
         Points will be colored by chosen attribute values.
         Variable to specify colors of the colorbars. Default =None.
     ax : Matplotlib Axes instance, optional
@@ -218,7 +214,6 @@ def dynamic_lisa_rose(rose, attribute=None, ax=None, **kwargs):
     >>> import pandas as pd
     >>> from libpysal.weights.contiguity import Queen
     >>> from libpysal import examples
-    >>> import numpy as np
     >>> import matplotlib.pyplot as plt
     >>> from giddy.directional import Rose
     >>> from giddy.plotting import dynamic_lisa_rose
@@ -243,13 +238,11 @@ def dynamic_lisa_rose(rose, attribute=None, ax=None, **kwargs):
 
     >>> w = Queen.from_dataframe(gdf, use_index=False)
     >>> w.transform = 'r'
-    >>> y1 = gdf['1969_rel'].values
-    >>> y2 = gdf['2000_rel'].values
+    >>> y1 = gdf['1969_rel']
 
     calculate rose Object
 
-    >>> Y = np.array([y1, y2]).T
-    >>> rose = Rose(Y, w, k=5)
+    >>> rose = Rose(gdf[['1969_rel', '2000_rel']], w, k=5)
 
     plot
 
@@ -369,7 +362,6 @@ def dynamic_lisa_vectors(rose, ax=None, arrows=True, **kwargs):
     >>> import pandas as pd
     >>> from libpysal.weights.contiguity import Queen
     >>> from libpysal import examples
-    >>> import numpy as np
     >>> import matplotlib.pyplot as plt
 
     >>> from giddy.directional import Rose
@@ -391,17 +383,14 @@ def dynamic_lisa_vectors(rose, ax=None, arrows=True, **kwargs):
 
     >>> gdf = df.merge(income_table,left_on='STATE_NAME',right_on='Name')
 
-    retrieve spatial weights and data for two points in time
+    retrieve spatial weights
 
     >>> w = Queen.from_dataframe(gdf, use_index=False)
     >>> w.transform = 'r'
-    >>> y1 = gdf['1969_rel'].values
-    >>> y2 = gdf['2000_rel'].values
 
     calculate rose Object
 
-    >>> Y = np.array([y1, y2]).T
-    >>> rose = Rose(Y, w, k=5)
+    >>> rose = Rose(gdf[['1969_rel', '2000_rel']], w, k=5)
 
     plot
 
@@ -487,7 +476,6 @@ def dynamic_lisa_composite(rose, gdf, p=0.05, figsize=(13, 10)):
     >>> import pandas as pd
     >>> from libpysal.weights.contiguity import Queen
     >>> from libpysal import examples
-    >>> import numpy as np
     >>> import matplotlib.pyplot as plt
     >>> from giddy.directional import Rose
     >>> from giddy.plotting import dynamic_lisa_composite
@@ -508,17 +496,14 @@ def dynamic_lisa_composite(rose, gdf, p=0.05, figsize=(13, 10)):
 
     >>> gdf = df.merge(income_table,left_on='STATE_NAME',right_on='Name')
 
-    retrieve spatial weights and data for two points in time
+    retrieve spatial weights
 
     >>> w = Queen.from_dataframe(gdf, use_index=False)
     >>> w.transform = 'r'
-    >>> y1 = gdf['1969_rel'].values
-    >>> y2 = gdf['2000_rel'].values
 
     calculate rose Object
 
-    >>> Y = np.array([y1, y2]).T
-    >>> rose = Rose(Y, w, k=5)
+    >>> rose = Rose(gdf[['1969_rel', '2000_rel']], w, k=5)
 
     plot
 
@@ -640,7 +625,6 @@ def dynamic_lisa_composite_explore(rose, gdf, pattern="", p=0.05, figsize=(13, 1
     >>> import pandas as pd
     >>> from libpysal.weights.contiguity import Queen
     >>> from libpysal import examples
-    >>> import numpy as np
     >>> import matplotlib.pyplot as plt
 
     If you want to see figures embedded inline in a Jupyter notebook,
@@ -665,17 +649,14 @@ def dynamic_lisa_composite_explore(rose, gdf, pattern="", p=0.05, figsize=(13, 1
 
     >>> gdf = df.merge(income_table,left_on='STATE_NAME',right_on='Name')
 
-    retrieve spatial weights and data for two points in time
+    retrieve spatial weights
 
     >>> w = Queen.from_dataframe(gdf, use_index=False)
     >>> w.transform = 'r'
-    >>> y1 = gdf['1969_rel'].values
-    >>> y2 = gdf['2000_rel'].values
 
     calculate rose Object
 
-    >>> Y = np.array([y1, y2]).T
-    >>> rose = Rose(Y, w, k=5)
+    >>> rose = Rose(gdf[['1969_rel', '2000_rel']], w, k=5)
 
     plot
 

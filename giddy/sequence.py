@@ -12,6 +12,7 @@ import numpy as np
 import scipy.spatial.distance as d
 
 from .markov import Markov
+from .util import _resolve_array
 
 
 class Sequence:
@@ -22,9 +23,11 @@ class Sequence:
 
     Parameters
     ----------
-    y               : array
+    y               : array or pandas.DataFrame
                       one row per sequence of neighborhood types for each
-                      spatial unit. Sequences could be of varying lengths.
+                      spatial unit. Sequences could be of varying lengths. A
+                      pandas.DataFrame is read with each column as one
+                      position, in order, so select those columns first.
     subs_mat        : array
                       (k,k), substitution cost matrix. Should be hollow (
                       0 cost between the same type), symmetric and non-negative.
@@ -174,10 +177,28 @@ class Sequence:
     >>> seqAna = Sequence([seq1,seq2,seq3], indel=indel)
     Traceback (most recent call last):
     ValueError: Please specify a proper `dist_type` or `subs_mat` and `indel` to proceed!
+
+    4. pandas input: ``y`` can be a pandas.DataFrame with one row per sequence and
+    one column per position. From a wider table, select the position columns
+    first, in order. The result is the same as for the equivalent list or
+    array.
+
+    >>> import pandas as pd
+    >>> positions = [f"t{i}" for i in range(7)]
+    >>> df = pd.DataFrame(
+    ...     [list(seq1), list(seq2), list(seq3)],
+    ...     index=["s1", "s2", "s3"],
+    ...     columns=positions,
+    ... )
+    >>> df["label"] = ["first", "second", "third"]
+    >>> seq_df = Sequence(df[positions], dist_type="hamming")
+    >>> seq_list = Sequence([seq1, seq2, seq3], dist_type="hamming")
+    >>> np.array_equal(seq_df.seq_dis_mat, seq_list.seq_dis_mat)
+    True
     """  # noqa E501
 
     def __init__(self, y, subs_mat=None, dist_type=None, indel=None, cluster_type=None):
-        y = np.asarray(y)
+        y = _resolve_array(y, allow_frame=True)
         merged = list(itertools.chain.from_iterable(y))
         self.classes = np.unique(merged)
         self.k = len(self.classes)

@@ -1,6 +1,8 @@
 import libpysal as ps
 import mapclassify as mc
 import numpy as np
+import pandas as pd
+import pytest
 
 from ..markov import (
     FullRank_Markov,
@@ -14,14 +16,19 @@ from ..markov import (
 )
 
 RTOL = 0.00001
+YEARS = [str(y) for y in range(1929, 2010)]
+
+
+def _usjoin_df():
+    # indexed by state name, so nothing can rely on a 0..n-1 index
+    return pd.read_csv(ps.examples.get_path("usjoin.csv")).set_index("Name")
 
 
 class TestMarkov:
     def test___init__(self):
         # markov = Markov(class_ids, classes)
-        f = ps.io.open(ps.examples.get_path("usjoin.csv"))
-        pci = np.array([f.by_col[str(y)] for y in range(1929, 2010)])
-        q5 = np.array([mc.Quantiles(y).yb for y in pci]).transpose()
+        pci = _usjoin_df()[YEARS]
+        q5 = pci.apply(lambda col: mc.Quantiles(col).yb)
         m = Markov(q5)
         expected = np.array(
             [
@@ -62,7 +69,7 @@ class TestMarkov:
         expected = np.array([11.125, 4.65806452, 4.73372781, 4.95172414, 13.77586207])
         np.testing.assert_array_almost_equal(m.sojourn_time, expected)
 
-        m = Markov(q5[:, :2])
+        m = Markov(q5.iloc[:, :2])
         expected = np.array(
             [
                 [10.0, 0.0, 0.0, 0.0, 0.0],
@@ -100,17 +107,34 @@ class TestMarkov:
         expected = np.array([np.inf, 9.0, 5.5, np.inf, 10.0])
         np.testing.assert_array_almost_equal(m.sojourn_time, expected)
 
-        q5_fix = np.array(mc.Quantiles(pci.flatten()).yb).reshape(pci.shape)
+        # quintiles of the pooled values, one row per year
+        pci_t = pci.to_numpy().T
+        q5_fix = mc.Quantiles(pci_t.flatten()).yb.reshape(pci_t.shape)
         m = Markov(q5_fix[:30, -4:-2], classes=np.arange(5))
         expected = np.array([np.inf, 2.14285714, 1.0, np.inf, np.inf])
         np.testing.assert_array_almost_equal(m.sojourn_time, expected)
 
+    def test_pandas_input(self):
+        df = _usjoin_df()
+        q5 = df[YEARS].apply(lambda col: mc.Quantiles(col).yb)
+        expected = Markov(q5.to_numpy(), summary=False)
+        # whole DataFrame
+        m = Markov(q5, summary=False)
+        np.testing.assert_array_equal(m.transitions, expected.transitions)
+        # period columns selected from a wider table
+        wide = q5.join(df["STATE_FIPS"])
+        m = Markov(wide[YEARS], summary=False)
+        np.testing.assert_array_equal(m.transitions, expected.transitions)
+        np.testing.assert_array_almost_equal(m.p, expected.p)
+        # the column order is the temporal order
+        m = Markov(q5[YEARS[::-1]], summary=False)
+        reversed_ = Markov(q5.to_numpy()[:, ::-1], summary=False)
+        np.testing.assert_array_equal(m.transitions, reversed_.transitions)
+
 
 class TestSpatialMarkov:
     def setup_method(self):
-        f = ps.io.open(ps.examples.get_path("usjoin.csv"))
-        pci = np.array([f.by_col[str(y)] for y in range(1929, 2010)])
-        pci = pci.transpose()
+        pci = _usjoin_df()[YEARS].to_numpy()
         self.rpci = pci / (pci.mean(axis=0))
         self.discretized = (self.rpci * 100).astype(int) % 4
         self.w = ps.io.open(ps.examples.get_path("states48.gal")).read()
@@ -138,6 +162,29 @@ class TestSpatialMarkov:
             ]
         )
         np.testing.assert_array_almost_equal(F0, sm.F[0])
+
+    def test_pandas_input(self):
+        df = _usjoin_df()
+        rdf = df[YEARS] / df[YEARS].mean(axis=0)
+        expected = Spatial_Markov(self.rpci, self.w, fixed=True, k=5, m=5)
+        sm = Spatial_Markov(rdf, self.w, fixed=True, k=5, m=5)
+        np.testing.assert_array_almost_equal(sm.P, expected.P)
+        wide = rdf.join(df["STATE_FIPS"])
+        sm = Spatial_Markov(wide[YEARS], self.w, fixed=True, k=5, m=5)
+        np.testing.assert_array_almost_equal(sm.P, expected.P)
+        np.testing.assert_array_almost_equal(sm.S, expected.S)
+
+    @pytest.mark.parametrize("backend", ["numpy_nullable", "pyarrow"])
+    def test_pandas_extension_dtypes(self, backend):
+        if backend == "pyarrow":
+            pytest.importorskip("pyarrow")
+        df = _usjoin_df()
+        rdf = (df[YEARS] / df[YEARS].mean(axis=0)).convert_dtypes(dtype_backend=backend)
+        assert not isinstance(rdf.dtypes.iloc[0], np.dtype)
+        expected = Spatial_Markov(self.rpci, self.w, fixed=True, k=5, m=5)
+        sm = Spatial_Markov(rdf, self.w, fixed=True, k=5, m=5)
+        np.testing.assert_array_almost_equal(sm.P, expected.P)
+        np.testing.assert_array_almost_equal(sm.S, expected.S)
 
     def test_cutoff(self):
         cc = np.array([0.8, 0.9, 1, 1.2])
@@ -275,10 +322,8 @@ class TestSpatialMarkov:
 
 class TestChi2:
     def test_chi2(self):
-        f = ps.io.open(ps.examples.get_path("usjoin.csv"))
-        pci = np.array([f.by_col[str(y)] for y in range(1929, 2010)])
-        pci = pci.transpose()
-        rpci = pci / (pci.mean(axis=0))
+        pci = _usjoin_df()[YEARS]
+        rpci = pci / pci.mean(axis=0)
         w = ps.io.open(ps.examples.get_path("states48.gal")).read()
         w.transform = "r"
         sm = Spatial_Markov(rpci, w, fixed=True, k=5, m=5)
@@ -307,8 +352,7 @@ class TestChi2:
 
 class TestLISAMarkov:
     def test___init__(self):
-        f = ps.io.open(ps.examples.get_path("usjoin.csv"))
-        pci = np.array([f.by_col[str(y)] for y in range(1929, 2010)]).transpose()
+        pci = _usjoin_df()[YEARS]
         w = ps.io.open(ps.examples.get_path("states48.gal")).read()
         lm = LISA_Markov(pci, w)
         obs = np.array([1, 2, 3, 4])
@@ -346,6 +390,21 @@ class TestLISAMarkov:
         np.testing.assert_allclose(lm_random.expected_t, expected, RTOL)
         c = np.array([1058.207904, 0.0, 9.0])
         np.testing.assert_allclose(lm_random.chi_2, c, RTOL)
+
+    def test_pandas_input(self):
+        df = _usjoin_df()
+        w = ps.io.open(ps.examples.get_path("states48.gal")).read()
+        expected = LISA_Markov(df[YEARS].to_numpy(), w)
+        lm = LISA_Markov(df[YEARS], w)
+        np.testing.assert_array_equal(lm.q, expected.q)
+        np.testing.assert_array_equal(lm.transitions, expected.transitions)
+        np.testing.assert_array_almost_equal(lm.p, expected.p)
+        np.random.seed(10)
+        expected = LISA_Markov(df[YEARS].to_numpy(), w, permutations=99)
+        np.random.seed(10)
+        lm = LISA_Markov(df[YEARS], w, permutations=99)
+        np.testing.assert_array_equal(lm.move_types, expected.move_types)
+        np.testing.assert_allclose(lm.chi_2, expected.chi_2, RTOL)
 
 
 class TestKullback:
@@ -417,9 +476,8 @@ class TestKullback:
 
 class TestPrais:
     def test___init__(self):
-        f = ps.io.open(ps.examples.get_path("usjoin.csv"))
-        pci = np.array([f.by_col[str(y)] for y in range(1929, 2010)])
-        q5 = np.array([mc.Quantiles(y).yb for y in pci]).transpose()
+        pci = _usjoin_df()[YEARS]
+        q5 = pci.apply(lambda col: mc.Quantiles(col).yb)
         m = Markov(q5)
         res = np.array([0.08988764, 0.21468144, 0.21125, 0.20194986, 0.07259074])
         np.testing.assert_array_almost_equal(prais(m.p), res)
@@ -427,8 +485,7 @@ class TestPrais:
 
 class TestFullRankMarkov:
     def test___init__(self):
-        f = ps.io.open(ps.examples.get_path("usjoin.csv"))
-        pci = np.array([f.by_col[str(y)] for y in range(1929, 2010)]).transpose()
+        pci = _usjoin_df()[YEARS]
         m = FullRank_Markov(pci)
         expected = np.array(
             [
@@ -696,11 +753,17 @@ class TestFullRankMarkov:
         )
         np.testing.assert_array_almost_equal(m.sojourn_time, expected)
 
+    def test_pandas_input(self):
+        df = _usjoin_df()
+        expected = FullRank_Markov(df[YEARS].to_numpy(), summary=False)
+        m = FullRank_Markov(df[YEARS], summary=False)
+        np.testing.assert_array_equal(m.transitions, expected.transitions)
+        np.testing.assert_array_almost_equal(m.p, expected.p)
+
 
 class TestGeoRankMarkov:
     def test___init__(self):
-        f = ps.io.open(ps.examples.get_path("usjoin.csv"))
-        pci = np.array([f.by_col[str(y)] for y in range(1929, 2010)]).transpose()
+        pci = _usjoin_df()[YEARS]
         gm = GeoRank_Markov(pci)
         expected = np.array([38.0, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0])
         np.testing.assert_array_almost_equal(gm.transitions[:10, 0], expected)
@@ -738,6 +801,13 @@ class TestGeoRankMarkov:
             ]
         )
         np.testing.assert_array_almost_equal(gm.sojourn_time[:10], expected)
+
+    def test_pandas_input(self):
+        df = _usjoin_df()
+        expected = GeoRank_Markov(df[YEARS].to_numpy(), summary=False)
+        gm = GeoRank_Markov(df[YEARS], summary=False)
+        np.testing.assert_array_equal(gm.transitions, expected.transitions)
+        np.testing.assert_array_almost_equal(gm.p, expected.p)
 
 
 class TestSojournTime:

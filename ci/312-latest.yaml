@@ -7,6 +7,7 @@ dependencies:
   - esda<3
   - libpysal
   - mapclassify
+  - pandas
   - quantecon
   - scipy
   - seaborn
@@ -14,6 +15,7 @@ dependencies:
   - codecov
   - ipywidgets
   - matplotlib
+  - pyarrow
   - pytest
   - pytest-cov
   - pytest-xdist
