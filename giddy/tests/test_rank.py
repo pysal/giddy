@@ -71,3 +71,17 @@ class TestTau:
         kt21 = rank.Tau(x2, x1)
         assert kt12.tau == kt21.tau
         assert pytest.approx(kt12.tau) == 0.15494494670022804
+
+
+def test_tau_local_neighbor_integer_y():
+    # x must not be cast to the dtype of y in the permutations
+    w = ps.weights.lat2W(5, 5)
+    rng = np.random.default_rng(0)
+    x = rng.random(25)
+    y = rng.permutation(25)
+    results = []
+    for y_ in y, y.astype(float):
+        np.random.seed(10)
+        results.append(rank.Tau_Local_Neighbor(x, y_, w, permutations=99))
+    np.testing.assert_allclose(results[0].tau_ln_sim, results[1].tau_ln_sim)
+    np.testing.assert_allclose(results[0].tau_ln_pvalues, results[1].tau_ln_pvalues)
