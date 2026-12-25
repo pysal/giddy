@@ -272,6 +272,28 @@ class TestSpatialMarkov:
 
         np.testing.assert_array_equal(sm.T, answer)
 
+    def test_lag_classes_differ_from_classes(self, capsys):
+        for m in (3, 5):
+            sm = Spatial_Markov(self.rpci, self.w, k=4, m=m)
+            assert sm.x2_dof == m * 3 * 3
+            sm.summary()
+            assert f"P(LAG{m - 1})" in capsys.readouterr().out
+
+            np.random.seed(24)
+            smp = Spatial_Markov(self.rpci, self.w, k=4, m=m, permutations=9)
+            np.testing.assert_array_equal(smp.lclass_ids, sm.lclass_ids)
+
+    def test_discrete_permutations(self):
+        # each cell copies one of its neighbors, so the lag matters
+        rng = np.random.default_rng(0)
+        w = ps.weights.lat2W(8, 8)
+        y = [rng.integers(0, 3, 64)]
+        for _ in range(15):
+            y.append(np.array([y[-1][rng.choice(w.neighbors[i])] for i in range(64)]))
+        np.random.seed(24)
+        sm = Spatial_Markov(np.array(y).T, w, discrete=True, permutations=99)
+        assert sm.x2_rpvalue == 0.01
+
 
 class TestChi2:
     def test_chi2(self):
