@@ -161,3 +161,13 @@ def test_sequence_equal():
         ]
     )
     np.testing.assert_allclose(seq_tran.seq_dis_mat, seq_dis_mat)
+
+
+def test_sequence_many_classes():
+    """
+    3. Testing on class labels with more than one digit: [1, 11] and [11, 1]
+    are different sequences.
+    """
+    seqs = np.array([[1, 11], [11, 1]] + [[i, i] for i in range(12)])
+    seq = Sequence(seqs, dist_type="interval")
+    assert seq.seq_dis_mat[0, 1] == 20
