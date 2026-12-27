@@ -334,18 +334,10 @@ class Sequence:
         sequences only in order to save computation time.
 
         """
-        y_str = []
-        for i in y_int:
-            y_str.append("".join(list(map(str, i))))
-
-        moves_str, unique_indices = np.unique(y_str, axis=0, return_index=True)
-        moves_int = y_int[unique_indices]
-        uni_num = len(moves_str)
-        dict_move_index = dict(zip(map(tuple, moves_int), range(uni_num), strict=False))
-
-        # dict_move_index = dict(zip(map(tuple, moves_str), range(uni_num)))
-
-        # y_uni = moves_int
+        # Keep state boundaries when an encoded state has more than one digit.
+        moves_int = sorted(set(map(tuple, y_int)))
+        uni_num = len(moves_int)
+        dict_move_index = {move: i for i, move in enumerate(moves_int)}
         uni_seq_dis_mat = np.zeros((uni_num, uni_num))
         for pair in itertools.combinations(range(uni_num), 2):
             seq1 = moves_int[pair[0]]

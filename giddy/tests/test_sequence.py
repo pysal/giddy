@@ -6,6 +6,14 @@ import pytest
 from ..sequence import Sequence
 
 
+def test_sequence_multidigit_states():
+    # With twelve states, BL and LB encode as (1, 11) and (11, 1).
+    result = Sequence(["BL", "LB", "BL", "ABCDEFGHIJKL"], dist_type="arbitrary")
+    np.testing.assert_array_equal(
+        result.seq_dis_mat[:3, :3], [[0, 1, 0], [1, 0, 1], [0, 1, 0]]
+    )
+
+
 def test_sequence_unequal():
     """
     1. Testing on sequences of unequal lengths.
